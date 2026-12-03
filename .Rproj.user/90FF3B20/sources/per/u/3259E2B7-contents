@@ -1,0 +1,157 @@
+library(dplyr)
+library(tidyverse)
+library(ggplot2)
+library(terra)
+library(tidyterra)
+library(rnaturalearth)
+library(sf)
+library(shiny)
+library(bslib)
+library(markdown)
+
+tmax <- rast("tmax.tiff")
+tmin <- rast("tmin.tiff")
+rhmax <- rast("rhmax.tiff")
+rhmin <- rast("rhmin.tiff")
+ws <- rast("ws.tiff")
+
+tmax45 <- rast("tmax45.tiff")
+tmin45 <- rast("tmin45.tiff")
+rhmax45 <- rast("rhmax45.tiff")
+rhmin45 <- rast("rhmin45.tiff")
+ews45 <- rast("ews45.tiff")
+nws45 <- rast("nws45.tiff")
+
+navbarPage("Burn Suitability v.3",
+           tabPanel("Plot",
+                    sidebarLayout(
+                      dateInput(inputId = "date_select",
+                                label = "Select a date",
+                                value = "2025-01-01",
+                                min = "2025-01-01",
+                                max = "2025-12-31"
+                      ),
+                      
+                      radioButtons(inputId = "climate_input",
+                                   label = "Select a climate scenario",
+                                   choices = list(
+                                     "Current" = 1,
+                                     "RCP 4.5" = 2,
+                                     "RCP 8.5" = 3),
+                                   selected = 1
+                      ),
+                      
+                    ),
+                      mainPanel(
+                        card(
+                          card_header("Map of North Carolina"),
+                          "View a map that shows the potential burn suitability across North Carolina.",
+                          plotOutput(outputId = "ggplot")
+                        ),
+                        
+                        value_box(
+                          textOutput(outputId = "perc_suit"),
+                          title = "Suitability",
+                          # theme = value_box_theme(bg = "#e69393", fg = "#e61010"),
+                          showcase = bsicons::bs_icon("fire")
+                        )
+                      )
+                    )
+           ),
+           tabPanel("Summary",
+                    verbatimTextOutput("summary")
+           ),
+           navbarMenu("More",
+                      tabPanel("About",
+                               fluidRow(
+                                 column(6,
+                                        includeMarkdown("about.md")
+                                 ),
+                                 column(3,
+                                        img(class="img-polaroid",
+                                            src=paste0("http://upload.wikimedia.org/",
+                                                       "wikipedia/commons/9/92/",
+                                                       "1919_Ford_Model_T_Highboy_Coupe.jpg")),
+                                        tags$small(
+                                          "Source: Photographed at the Bay State Antique ",
+                                          "Automobile Club's July 10, 2005 show at the ",
+                                          "Endicott Estate in Dedham, MA by ",
+                                          a(href="http://commons.wikimedia.org/wiki/User:Sfoskett",
+                                            "User:Sfoskett")
+                                        )
+                                 )
+                               )
+                      )
+           )
+)
+
+navbarPage("Navbar!",
+           tabPanel("Plot",
+                    sidebarLayout(
+                      sidebarPanel(
+                        radioButtons("plotType", "Plot type",
+                                     c("Scatter"="p", "Line"="l")
+                        )
+                      ),
+                      mainPanel(
+                        plotOutput("plot")
+                      )
+                    )
+           ),
+           tabPanel("Summary",
+                    verbatimTextOutput("summary")
+           ),
+           navbarMenu("More",
+                      tabPanel("Table",
+                               DT::dataTableOutput("table")
+                      ),
+                      tabPanel("About",
+                               fluidRow(
+                                 column(6,
+                                        includeMarkdown("about.md")
+                                 ),
+                                 column(3,
+                                        img(class="img-polaroid",
+                                            src=paste0("http://upload.wikimedia.org/",
+                                                       "wikipedia/commons/9/92/",
+                                                       "1919_Ford_Model_T_Highboy_Coupe.jpg")),
+                                        tags$small(
+                                          "Source: Photographed at the Bay State Antique ",
+                                          "Automobile Club's July 10, 2005 show at the ",
+                                          "Endicott Estate in Dedham, MA by ",
+                                          a(href="http://commons.wikimedia.org/wiki/User:Sfoskett",
+                                            "User:Sfoskett")
+                                        )
+                                 )
+                               )
+                      )
+           )
+)
+
+navbarPage("Navbar!",
+           tabPanel("Plot",
+                    sidebarLayout(
+                      sidebarPanel(
+                        dateInput(inputId = "date_select",
+                                  label = "Select a date",
+                                  value = "2025-01-01",
+                                  min = "2025-01-01",
+                                  max = "2025-12-31"
+                        ),
+                        
+                        radioButtons(inputId = "climate_input",
+                                     label = "Select a climate scenario",
+                                     choices = list(
+                                       "Current" = 1,
+                                       "RCP 4.5" = 2,
+                                       "RCP 8.5" = 3),
+                                     selected = 1
+                        ),
+                      mainPanel(
+                        plotOutput("plot")
+                      )
+                    )
+           ),
+           tabPanel("Summary",
+                    verbatimTextOutput("summary")
+           )

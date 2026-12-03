@@ -1,0 +1,163 @@
+library(dplyr)
+library(tidyverse)
+library(ggplot2)
+library(terra)
+library(tidyterra)
+library(rnaturalearth)
+library(sf)
+library(shiny)
+library(bslib)
+library(bsicons)
+
+
+tmax <- rast("tmax.tiff")
+tmin <- rast("tmin.tiff")
+rhmax <- rast("rhmax.tiff")
+rhmin <- rast("rhmin.tiff")
+ws <- rast("ws.tiff")
+
+tmax45 <- rast("tmax45.tiff")
+tmin45 <- rast("tmin45.tiff")
+rhmax45 <- rast("rhmax45.tiff")
+rhmin45 <- rast("rhmin45.tiff")
+ews45 <- rast("ews45.tiff")
+nws45 <- rast("nws45.tiff")
+
+tmax85 <- rast("tmax85.tiff")
+tmin85 <- rast("tmin85.tiff")
+rhmax85 <- rast("rhmax85.tiff")
+rhmin85 <- rast("rhmin85.tiff")
+ews85 <- rast("ews85.tiff")
+nws85 <- rast("nws85.tiff")
+
+
+# Define UI ----
+ui <- page_sidebar(
+  title = "Burn Suitability v.2",
+  
+  
+  sidebar = sidebar(fluidPage(
+    dateInput(inputId = "date_select",
+              label = "Select a date",
+              value = "2025-01-01",
+              min = "2025-01-01",
+              max = "2025-12-31"
+    ),
+    
+    radioButtons(inputId = "climate_input",
+                 label = "Select a climate scenario",
+                 choices = list(
+                   "Current" = 1,
+                   "RCP 4.5" = 2,
+                   "RCP 8.5" = 3),
+                 selected = 1
+    ),
+
+  )),
+  
+  card(
+    card_header("Map of North Carolina"),
+    "View a map that shows the potential burn suitability across North Carolina.",
+    plotOutput(outputId = "ggplot")
+  ),
+  
+  value_box(
+    textOutput(outputId = "perc_suit"),
+    title = "Suitability",
+    # theme = value_box_theme(bg = "#e69393", fg = "#e61010"),
+    showcase = bsicons::bs_icon("fire")
+  )
+  
+)
+
+
+# Define server logic ----
+server <- function(input, output, session) {
+  
+  climate_data <- reactive({
+    
+    if (input$climate_input == "1") {
+      
+      list(
+        tmax = tmax,
+        tmin = tmin,
+        rhmax = rhmax,
+        rhmin = rhmin,
+        ws = ws
+      )
+      
+    } else if (input$climate_input == "2") {
+      
+      list(
+        tmax = tmax45,
+        tmin = tmin45,
+        rhmax = rhmax45,
+        rhmin = rhmin45,
+        ws = nws45
+      )
+    
+    } else if (input$climate_input == "3") {
+      
+      list(
+        tmax = tmax85,
+        tmin = tmin85,
+        rhmax = rhmax85,
+        rhmin = rhmin85,
+        ws = nws85
+      )
+    }
+  })
+  
+  selected_data <- reactive({
+    
+    date_name <- as.character(input$date_select)
+    
+    clim <- climate_data()
+        
+    p_tmax <- clim$tmax[[date_name]]
+    p_tmin   <- clim$tmin[[date_name]]
+    p_rhmax <- clim$rhmax[[date_name]]
+    p_rhmin <- clim$rhmin[[date_name]]
+    p_ws <- clim$ws[[date_name]]
+    
+    temp_ok <-
+      (p_tmax >= 273.15) &
+      (p_tmin <= 288.706)
+    
+    rh_ok <-
+      (p_rhmax >= 30) &
+      (p_rhmin <= 55)
+    
+    wind_ok <-
+      (p_ws >= 1) &
+      (p_ws <= 3)
+    
+    suitable <-
+      temp_ok &
+      rh_ok &
+      wind_ok
+    
+    suitable
+  })
+  
+  output$ggplot <- renderPlot({
+    plot(selected_data(),
+         main = as.character(input$date_select))
+  })
+  
+  perc_suit <- reactive({
+    
+    tval <- freq(selected_data(), value = 1)
+    
+    ((tval$count/2014405) * 100) %>% round(3)
+  })
+  
+  output$perc_suit <- renderText({
+    paste(perc_suit(), "%")
+  })
+  
+}
+
+# Run the app ----
+shinyApp(ui = ui, server = server)
+

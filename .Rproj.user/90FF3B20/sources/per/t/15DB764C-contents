@@ -1,0 +1,452 @@
+# install.packages("habitat", repos = c('https://samanghs.r-universe.dev', 'https://cloud.r-project.org'))
+
+library(ggplot2)
+library(sf)
+library(raster)
+library(patchwork)
+library(terra)
+library(rnaturalearth)
+library(ggspatial)
+library(habitat)
+library(dplyr)
+library(tidyr)
+
+
+setwd("C:/Users/emars/03_Projects/01_Research/SDM")
+
+# base map
+se_aoi <- read_sf("02_Processed_Data/SE_aoi")
+st_crs(se_aoi) = 4326
+se_vect <- terra::vect(se_aoi)
+aoi <- se_vect
+
+states_sf <- read_sf("02_Processed_Data/aoi_with_states")
+states_vect <- terra::vect(states_sf)
+
+# A. stricta occ data for maps
+occ_dat <- read.table(file = "02_Processed_Data/Occurrence/a_stricta_occ_20262707.csv", header = TRUE, sep = ",")
+
+as_clean <- st_as_sf(occ_dat, coords = c('lon', 'lat'), remove = FALSE)
+st_crs(as_clean) = 4326
+
+# Species -----------------------------------------------------------------
+# load in species prediction raster data
+beyrichiana <- readRDS("species_data/a_beyrichiana_prediction.RData")
+condensata <- readRDS("species_data/a_condensata_prediction.RData")
+palustris <- readRDS("species_data/a_palustris_prediction.RData")
+purpurascens <- readRDS("species_data/a_purpurascens_prediction.RData")
+stricta <- readRDS("species_data/a_stricta_prediction.RData")
+
+# set suitability threshold
+beyrichiana_suit <- beyrichiana > 0.5
+condensata_suit <- condensata > 0.5
+palustris_suit <- palustris > 0.5
+purpurascens_suit <- purpurascens > 0.5
+stricta_suit <- stricta > 0.5
+
+difference <- hb_changes(stricta_suit, beyrichiana_suit)
+difference_analysis <- hb_range(stricta_suit, beyrichiana_suit, th = 0.5)
+change_df <- as.data.frame(difference, xy = TRUE)
+# print(difference_analysis$Compt.By.Models)
+
+# 0 = Neither, 1 = Species 1 Only, 2 = Species 2 Only, 3 = Both
+stricta_beyrichiana <- (stricta_suit * 1) + (beyrichiana_suit * 2)
+stricta_condensata <- (stricta_suit * 1) + (condensata_suit * 2)
+stricta_palustris <- (stricta_suit * 1) + (palustris_suit * 2)
+stricta_purpurascens <- (stricta_suit * 1) + (purpurascens_suit * 2)
+current_future <- (stricta_suit * 1) + (future_suit * 2)
+
+# creating non-numeric labels with nicer colours
+frame_str_bey$mean <- factor(
+  frame_str_bey$mean,
+  levels = c(0, 1, 2, 3),
+  labels = c("Unsuitable", "A. stricta", "A. beyrichiana", "Overlap")
+)
+
+cols <- c(
+  "Unsuitable" = "grey90",
+  "A. stricta" = "firebrick3",
+  "A. beyrichiana" = "royalblue3",
+  "Overlap" = "mediumpurple3"
+  )
+
+# making the plot
+ggplot() +
+  geom_sf(data = st_as_sf(states), fill = 'white', col = 'gray80', lwd = 0.25) + 
+  geom_sf(data = st_as_sf(mexico), fill = 'white', col = 'gray80', lwd = 0.25) +
+  geom_tile(data = frame_str_bey, aes(x = lon, y = lat, fill = mean)) +
+  geom_sf(data = st_as_sf(states), fill = NA, col = 'gray80', lwd = 0.25) + 
+  geom_sf(data = st_as_sf(mexico), fill = NA, col = 'gray80', lwd = 0.25) +
+  scale_fill_manual(values = cols, drop = FALSE) +
+  scale_x_continuous(limits = c(limits = c(-98.8811661618629, -69.9267909096012))) +
+  scale_y_continuous(limits = c(limits = c(23.9884728963532, 42.0878066115306))) +
+  
+  annotation_scale(location = 'br', width_hint = 0.1, style = 'ticks', tick_height = 0) +
+  annotation_north_arrow(location = 'br', pad_y = unit(0.5, 'cm'), pad_x = unit(0.01, 'cm'), style = north_arrow_minimal()) +
+  labs(fill = 'Species',
+       x = 'Longitude',
+       y = 'Latitude',
+       title = 'A. stricta vs. A. beyrichiana Overlap') +
+  
+  theme_bw() +
+  theme(
+    plot.title = element_text(face = "italic"),
+    panel.background = element_rect(fill = '#E8F6F8')
+    )
+
+
+
+# Climate Models ----------------------------------------------------------
+# load in climate models
+# unpack with terra::unwrap
+current <- rast("03_Output/GCM_Prediction_stricta/A_stricta_current_20260806.tif")
+
+ACCESS_CM2 <- rast("03_Output/GCM_Prediction_stricta/ssp245_81_100_ACCESS_CM2_prediction.tif")
+GISS_E2_1_G <- rast("03_Output/GCM_Prediction_stricta/ssp245_81_100_GISS_E2_1_G_prediction.tif")
+INM_CM4_8 <- rast("03_Output/GCM_Prediction_stricta/ssp245_81_100_INM_CM4_8_prediction.tif")
+
+
+# to calculate the mean of all 5 GCMs
+my_rasters <- c(ACCESS_CM2, GISS_E2_1_G, INM_CM4_8)
+average_raster <- mean(my_rasters)
+
+# save the raster as .tif
+terra::writeRaster(average_raster, filename = "ssp245_81_100_avg_bey.tif")
+
+# Plotting Clean Average Map ----------------------------------------------
+av_df <- as.data.frame(average_raster, xy = TRUE) 
+
+ggplot() +
+  geom_sf(data = st_as_sf(states_vect),fill = 'white', col = 'gray80', lwd = 0.25) + 
+  geom_tile(data = av_df, aes(x = x, y = y, fill = mean, col = mean)) +
+  scale_colour_viridis_c(na.value = NA, option = 'C', breaks = seq(0,1,0.25),limits = c(0,1)) +
+  scale_fill_viridis_c(na.value = NA, option = 'C', breaks = seq(0,1,0.25),limits = c(0,1)) +
+  geom_sf(data = occ_crs, size = 1, col = 'black', fill = 'white', pch = 21) +
+  geom_sf(data = st_as_sf(states_vect), fill = NA, col = 'gray80', lwd = 0.25) +
+  scale_x_continuous(limits = c(limits = c(-98.8811661618629, -69.9267909096012))) +
+  scale_y_continuous(limits = c(limits = c(23.9884728963532, 42.0878066115306))) +
+  
+  annotation_scale(location = 'br', width_hint = 0.1, style = 'ticks', tick_height = 0) +
+  annotation_north_arrow(location = 'br', pad_y = unit(0.5, 'cm'), pad_x = unit(0.01, 'cm'), style = north_arrow_minimal()) +
+  labs(fill = 'Habitat\nsuitability', 
+       col = 'Habitat\nsuitability',
+       x = 'Longitude', y = 'Latitude',
+       title = 'Aristida beyrichiana',
+       subtitle = 'Average of ssp245 2081-2100\nGCMs: ACCESS_CM2, GISS_E2_1_G, INM_CM4_8') +
+  theme_bw() +
+  theme(
+    plot.title = element_text(face = "italic"),
+    panel.background = element_rect(fill = '#E8F6F8')
+  )
+
+
+
+# Calculating Habitat Area Change -----------------------------------------
+# set suitability threshold
+pres_suit <- current > 0.5
+avg_suit <- average_raster > 0.5
+
+diff <- hb_changes(pres_suit, s)
+diff_analysis <- hb_range(pres_suit, s, th = 0.5) # numbers of habitat change
+
+# making my own colour scale
+cols <- c(
+  "Unsuitable" = "grey90",
+  "Loss" = "firebrick3",
+  "Gain" = "green4",
+  "Stable" = "lightsteelblue1"
+)
+
+# 0 = Unsuitable, 1 = Loss, 2 = Gain, 3 = Stable
+pres_fut <- (pres_suit * 1) + (avg_suit * 2)
+pres_fut_df <- as.data.frame(pres_fut, xy = TRUE)
+
+# non-numeric labels to use with my colour scale
+pres_fut_df$mean <- factor(
+  pres_fut_df$mean,
+  levels = c(0, 1, 2, 3),
+  labels = c("Unsuitable", "Loss", "Gain", "Stable")
+)
+
+ggplot() +
+  geom_sf(data = st_as_sf(states_vect),fill = 'white', col = 'gray80', lwd = 0.25) + 
+  geom_tile(data = pres_fut_df, aes(x = x, y = y, fill = mean)) + 
+  scale_fill_manual(values = cols, drop = FALSE) +
+  geom_sf(data = st_as_sf(states_vect), fill = NA, col = 'gray80', lwd = 0.25) +
+  scale_x_continuous(limits = c(limits = c(-98.8811661618629, -69.9267909096012))) +
+  scale_y_continuous(limits = c(limits = c(23.9884728963532, 42.0878066115306))) +
+  
+  annotation_scale(location = 'br', width_hint = 0.1, style = 'ticks', tick_height = 0) +
+  annotation_north_arrow(location = 'br', pad_y = unit(0.5, 'cm'), pad_x = unit(0.01, 'cm'), style = north_arrow_minimal()) +
+  labs(fill = 'Change',
+       x = 'Longitude',
+       y = 'Latitude',
+       title = 'Aristida stricta',
+       subtitle = 'Averaged ssp585 2081-2100') +
+  theme_bw() +
+  theme(
+    plot.title = element_text(face = "italic"),
+    panel.background = element_rect(fill = '#E8F6F8')
+  )
+
+
+# % Change Line Graph -----------------------------------------------------
+# load in prediction for the current distribution
+current <- rast("03_Output/GCM_Prediction_stricta/A_stricta_current_20260806.tif")
+
+current <- rast("03_Output/GCM_Prediction_beyrichiana/A_beyrichiana_current_20260806.tif")
+
+# calculate the current suitability percent if aoi is 2,014,405 km^2
+t <- current > 0.5
+t <- expanse(t, unit = "km", byValue = TRUE)
+t <- t$area[t$value == 1]
+t <- ((t/2014405) * 100)
+
+
+# 24 INDIVIDUAL GCM PREDICTIONS
+gcm_files <- list.files(
+  "03_Output/GCM_Prediction_beyrichiana",
+  pattern = "_prediction_bey\\.tif$",     # load in the 24 individual gcm rasters to memory
+  full.names = TRUE
+  )
+
+indiv_gcm <- rast(gcm_files)          # load in as a multi-layer SpatRaster
+
+names(indiv_gcm) <- tools::file_path_sans_ext(basename(gcm_files)) # gather names based on files
+
+ssp_names <- tools::file_path_sans_ext(basename(gcm_files))  # create "names" value
+
+suit_area_indiv <- data.frame(ssp = ssp_names, percent_suit_area = 0, percent_diff = 0) %>%
+  tidyr::extract(ssp,
+                 into = c("ssp", "time", "gcm"),
+                 regex = "^ssp(\\d+)_(21_40|41_60|61_80|81_100)_(.+)_prediction_bey$",
+                 remove = FALSE
+                 )
+
+for (i in seq_len(24)) {
+  
+  s <- indiv_gcm[[i]] > 0.5
+  
+  s <- expanse(s, unit = "km", byValue = TRUE)
+  
+  s <- s$area[s$value == 1]
+  
+  s <- ((s/2014405) * 100)
+  
+  suit_area_indiv$percent_suit_area[[i]] <- s
+  
+  suit_area_indiv$percent_diff[[i]] <- (((s - t) / t) * 100)
+  
+}
+
+current_pred <- expand.grid(ssp = c("245", "585"),     # create the "starting point" for each individual gcm
+                            time = "current",
+                            gcm = c("ACCESS_CM2", "GISS_E2_1_G", "INM_CM4_8"),
+                            percent_suit_area = t
+                            )
+
+percent_plot <- bind_rows(current_pred, suit_area_indiv)     # combine
+
+percent_plot$time <- factor(percent_plot$time,         # making sure the time period generates correctly
+                            levels = c("current", "21_40", "41_60", "61_80", "81_100"))
+
+
+# 8 AVERAGED GCMS
+gcm_files <- list.files(
+  "03_Output/GCM_Prediction_stricta",
+  pattern = "_avg_pred_str\\.tif$",              # load in the 8 averaged gcm rasters to memory
+  full.names = TRUE
+  )
+
+avg_gcm <- rast(gcm_files)              # load in as a multi-layer SpatRaster
+
+names(avg_gcm) <- tools::file_path_sans_ext(basename(gcm_files)) # gather names based on files
+
+ssp_names <- tools::file_path_sans_ext(basename(gcm_files))  # create "names" value
+
+suit_area_avg <- data.frame(ssp = ssp_names, percent_suit_area = 0, percent_diff = 0) %>%  # create data frame to put calculations into
+  tidyr::extract(ssp,
+          into = c("ssp", "time_period"),
+          regex = "^ssp(\\d+)_(21_40|41_60|61_80|81_100)",
+          remove = FALSE
+          )
+
+for (i in seq_len(8)) {
+  
+  s <- avg_gcm[[i]] > 0.5
+  
+  s <- expanse(s, unit = "km", byValue = TRUE)
+  
+  s <- s$area[s$value == 1]
+  
+  s <- ((s/2014405) * 100)
+  
+  suit_area_avg$percent_suit_area[[i]] <- s
+  
+  suit_area_avg$percent_diff[[i]] <- (((s - t) / t) * 100)
+  
+}
+
+
+current_rows <- expand.grid(ssp = c("245", "585"),
+                           time_period = "historic",
+                           percent_suit_area = t
+                           )
+
+avg_plot <- bind_rows(current_rows, suit_area_avg)
+
+avg_plot$time_period <- factor(avg_plot$time_period,
+                            levels = c("historic", "21_40", "41_60", "61_80", "81_100"))
+
+
+roc_imp_df <- read.table("03_Output/GCM_Prediction_stricta/roc_str.csv", header = TRUE, sep = ",")
+roc_imp_df$ssp <- as.character(roc_imp_df$ssp)
+
+roc_df <- roc_imp_df %>%
+  group_by(ssp, time_period) %>%
+  summarise(
+    AUC = mean(auc),
+    CI_low = mean(ci_lower),
+    CI_mean = mean(ci_mean),
+    CI_up = mean(ci_upper),
+    .groups = "drop"
+  )
+roc_df$time_period <- factor(roc_df$time_period,
+                               levels = c("historic", "21_40", "41_60", "61_80", "81_100"))
+
+
+# differences between individual GCM and time period
+ggplot(data = avg_plot, aes(time_period, percent_suit_area, group = ssp, colour = ssp)) +
+  geom_point() +
+  geom_line() +
+  scale_x_discrete(expand = expansion(0)) +
+  
+  labs(x = 'time period',
+       y = '% suitability',
+       title = 'Projected Suitable Habitat Across SE US',
+       subtitle = "Species: Aristida stricta") +
+  theme_bw()
+
+# Performance of the model, average of the 5 folds with 95% confidence interval
+ggplot() +
+  geom_point(data = roc_df, aes(time_period, AUC, group =  ssp, colour = ssp), position = jitter_pos) +
+  geom_errorbar(data = roc_df, aes(time_period, CI_mean, ymin = CI_low, ymax = CI_up, width = .10, group = ssp, colour = ssp), position = jitter_pos) +
+  
+  scale_y_continuous(limits = c(limits = c(0.5, 1.05))) +
+  labs(x = 'time period',
+       y = '% confidence',
+       title = 'Model AUC Performance',
+       subtitle = "Species: Aristida stricta") +
+  theme_bw()
+
+
+# average suitability with gcm variability
+gcm_summary <- suit_area_indiv %>%
+  group_by(ssp, time) %>%
+  summarise(
+    mean = mean(percent_suit_area),
+    minimum = min(percent_suit_area),
+    maximum = max(percent_suit_area),
+    .groups = "drop"
+  )
+jitter_pos <- position_jitterdodge(jitter.width = 0.2, dodge.width = 0.75, seed = 101)
+
+ggplot(gcm_summary, aes(time, mean, group = ssp, colour = ssp), ) +
+  geom_point(position = jitter_pos) +
+  geom_errorbar(aes(ymin = minimum, ymax = maximum, width = .10), position = jitter_pos) +
+  
+  labs(x = 'time period',
+       y = 'average % suitability across geographic range',
+       title = 'Projected Suitable Habitat with GCM Variability',
+       subtitle = "Species: Aristida beyrichiana") +
+  theme_bw()
+
+
+# exploring variable importance
+gcm_comp_df <- read.table("03_Output/GCM_Prediction_stricta/gcm_compiled_data.csv", sep = ",", header = TRUE)
+gcm_comp_df <- read.table("03_Output/GCM_Prediction_beyrichiana/gcm_compiled_data_bey.csv", sep = ",", header = TRUE)
+
+
+ggplot(gcm_comp_df) +
+  geom_point(aes(Variable, Permutation_importance, group = interaction(SSP, GCM), colour = GCM),) +
+  scale_x_discrete(guide = guide_axis(angle = 90))
+
+
+ACC_sum <- gcm_comp_df %>%
+  filter(GCM == 'ACCESS-CM2') %>%
+  group_by(Variable, SSP) %>%
+  mutate(SSP = as.factor(SSP)) %>%
+  summarise(
+    mean = mean(Permutation_importance),
+    minimum = min(Permutation_importance),
+    maximum = max(Permutation_importance),
+    .groups = "drop"
+  )
+GIS_sum <- gcm_comp_df %>%
+  filter(GCM == 'GISS-E2-1-G') %>%
+  group_by(Variable, SSP) %>%
+  mutate(SSP = as.factor(SSP)) %>%
+  summarise(
+    mean = mean(Permutation_importance),
+    minimum = min(Permutation_importance),
+    maximum = max(Permutation_importance),
+    .groups = "drop"
+  )
+INM_sum <- gcm_comp_df %>%
+  filter(GCM == 'INM_CM4_8') %>%
+  group_by(Variable, SSP) %>%
+  mutate(SSP = as.factor(SSP)) %>%
+  summarise(
+    mean = mean(Permutation_importance),
+    minimum = min(Permutation_importance),
+    maximum = max(Permutation_importance),
+    .groups = "drop"
+  )
+
+ggplot(ACC_sum, aes(Variable, mean, group = SSP, colour = SSP)) +
+  geom_point(position = jitter_pos) +
+  geom_errorbar(aes(ymin = minimum, ymax = maximum, width = .10), position = jitter_pos) +
+  labs(x = 'Variable',
+       y = 'Mean permutation importance',
+       title = 'Permutation Importance by Variable for GCM INM_CM4_8',
+       subtitle = "Species: Aristida beyrichiana") +
+  scale_x_discrete(guide = guide_axis(angle = 90)) +
+  theme_bw()
+
+
+
+ggplot() +
+  geom_point(aes(Variable, 
+                 Permutation_importance, 
+                 group = interaction(SSP, GCM),
+                 colour = GCM)) +
+  scale_x_discrete(guide = guide_axis(angle = 90))
+
+
+
+mean_imp <- gcm_comp_df %>%
+  group_by(Variable) %>%
+  summarise(mean_imp = mean(Permutation_importance))
+
+ggplot(gcm_comp_df) +
+  geom_point(aes(Variable, 
+                 mean_imp, 
+                 group = Variable,
+                 colour = GCM)) +
+  scale_x_discrete(guide = guide_axis(angle = 90))
+
+gcm_comp_df %>%
+  group_by(SSP, Time_period) %>%
+  filter(GCM == "ACCESS-CM2") %>%
+  arrange(desc(Permutation_importance))
+
+gcm_comp_df %>%      # variable with highest average importance across all runs
+  group_by(Variable) %>%
+  summarise(mean_imp = mean(Permutation_importance)) %>%
+  arrange(desc(mean_imp))
+
+gcm_comp_df %>%
+  group_by(GCM, Variable) %>%
+  filter(SSP == 245) %>%
+  summarise(mean_imp = mean(Permutation_importance)) %>%
+  arrange(desc(mean_imp))

@@ -1,0 +1,116 @@
+library(dplyr)
+library(tidyverse)
+library(ggplot2)
+library(terra)
+library(tidyterra)
+library(rnaturalearth)
+library(sf)
+library(shiny)
+library(bslib)
+
+tmax <- rast("tmax.tiff")
+tmin <- rast("tmin.tiff")
+rhmax <- rast("rhmax.tiff")
+rhmin <- rast("rhmin.tiff")
+ws <- rast("ws.tiff")
+
+# Define UI ----
+ui <- page_sidebar(
+  title = "Burn Suitability v.1",
+  
+  sidebar = sidebar(fluidPage(
+    dateInput(inputId = "date_select",
+              label = "Select a date",
+              value = "2025-01-01",
+              min = "2025-01-01",
+              max = "2025-12-31"
+              ),
+    
+    radioButtons("clim",
+                label = "Select a climate scenario",
+                choices = list(
+                  "Current" = 1,
+                  "RCP4.5" = 2,
+                  "RCP8.5" = 3),
+                selected = 1
+                ),
+
+    # checkboxGroupInput("vars",
+    #                    label = "Variables", 
+    #                    choices = 
+    #                      list("Temperature" = 1,
+    #                           "Relative Humidity" = 2,
+    #                           "Wind Speed" = 3),
+    #                    selected = c(1,2,3)
+    #                    )
+    )),
+  
+  card(
+    card_header("Map of North Carolina"),
+    "View a map that shows the potential burn suitability across North Carolina.",
+    plotOutput(outputId = "ggplot")
+  ),
+  
+  value_box(
+    textOutput(outputId = "perc_suit"),
+    title = "Suitability",
+    theme = "teal"
+  )
+
+)
+
+
+# Define server logic ----
+server <- function(input, output, session) {
+  
+  selected_data <- reactive({
+    
+    date_name <- as.character(input$date_select)
+    
+    p_tmax <- tmax[[date_name]]
+    p_tmin   <- tmin[[date_name]]
+    p_rhmax <- rhmax[[date_name]]
+    p_rhmin <- rhmin[[date_name]]
+    p_ws <- ws[[date_name]]
+    
+    temp_ok <-
+      (p_tmax >= 273.15) &
+      (p_tmin <= 288.706)
+    
+    rh_ok <-
+      (p_rhmax >= 30) &
+      (p_rhmin <= 55)
+    
+    wind_ok <-
+      (p_ws >= 1) &
+      (p_ws <= 3)
+    
+    suitable <-
+      temp_ok &
+      rh_ok &
+      wind_ok
+    
+    suitable
+  })
+  
+  output$ggplot <- renderPlot({
+    plot(selected_data(),
+         main = as.character(input$date_select))
+  })
+  
+  perc_suit <- reactive({
+    
+    tval <- freq(selected_data(), value = 1)
+    
+    ((tval$count/2014405) * 100)
+  })
+  
+  output$perc_suit <- renderText({
+    
+    perc_suit()
+  })
+  
+}
+
+# Run the app ----
+shinyApp(ui = ui, server = server)
